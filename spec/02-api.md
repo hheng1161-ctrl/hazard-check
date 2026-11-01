@@ -69,6 +69,7 @@ Content-Type: text/plain;charset=utf-8
 |---|---|
 | `VALIDATION` | 必填缺漏、型別錯誤或超過長度 |
 | `SHEET_NOT_READY` | 找不到試算表或 `Sheet1` 分頁 |
+| `CONFLICT` | 資料已被移動或改動（狀態更新的樂觀鎖，見第 4 節） |
 | `INTERNAL` | 後端未預期例外 |
 
 ### 2. 讀取最近記錄與統計
@@ -119,6 +120,54 @@ GET <GAS_URL>?action=info
 ```
 
 用於前端載入時確認後端可用；失敗時顯示明確訊息而非白畫面（對應驗收條件 A10）。
+
+### 4. 更新單筆記錄狀態
+
+```http
+POST <GAS_URL>
+Content-Type: text/plain;charset=utf-8
+```
+
+**請求 body**
+
+```json
+{
+  "action": "status",
+  "row": 4,
+  "timestamp": "2026-10-30 17:18:31",
+  "status": "已改善"
+}
+```
+
+- `row`：即 `?action=list` 回傳的 `_row`（實際列號，第 1 列為表頭）
+- `status`：只能是 `待改善` 或 `已改善`
+- `timestamp`：該筆記錄的時間戳，**作為樂觀鎖**
+
+**成功回應**
+
+```json
+{ "ok": true, "row": 4, "status": "已改善" }
+```
+
+**樂觀鎖（為什麼需要）**
+
+資料表沒有 id 欄位，因此以「列號」定位。但若有人在 Google Sheets 裡
+**排序、插入或刪除列**，列號就會位移，可能改到別人的資料。
+
+對策：送出該列的 `timestamp`，後端比對欄 A 的時間戳——
+一致才更新，不一致回 `CONFLICT`，前端重新載入並提示使用者。
+**好處是不必新增 id 欄位、不必遷移既有資料。**
+
+**失敗回應**
+
+```json
+{ "ok": false, "error": "CONFLICT", "message": "資料已變動（該列時間戳為「…」），請重新整理後再試" }
+```
+
+| 情境 | `error` |
+|---|---|
+| `row` 不是 2 以上整數／超出範圍、缺 `timestamp`、`status` 非法 | `VALIDATION` |
+| 該列時間戳與送出的不符 | `CONFLICT` |
 
 ---
 
