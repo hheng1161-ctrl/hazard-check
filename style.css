@@ -413,6 +413,34 @@ textarea[aria-invalid="true"] {
   color: var(--ink-2);
 }
 
+/* 狀態切換按鈕 */
+.record-actions { margin-top: 10px; }
+
+.record-toggle {
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 14px;
+  min-height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--field);
+  color: var(--ink-2);
+  cursor: pointer;
+  transition: border-color .15s, color .15s, background .15s;
+}
+
+.record-toggle:hover:not(:disabled) {
+  border-color: var(--green);
+  color: var(--green);
+}
+
+.record-toggle:disabled { opacity: .55; cursor: progress; }
+
+/* 已改善：整張卡片降飽和，讓待改善的記錄更顯眼 */
+.record--done { opacity: .62; }
+.record--done .record-toggle { border-color: color-mix(in srgb, var(--green) 45%, var(--line)); }
+
 .record-area { color: var(--ink-3); font-size: 12px; }
 .record-item { font-weight: 600; color: var(--gold); }
 .record-desc { margin-top: 4px; overflow-wrap: anywhere; }

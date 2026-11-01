@@ -25,6 +25,11 @@ const sheetObj = {
       },
       setFontWeight: () => range,
       setNumberFormat: () => range,
+      setValue: (v) => {
+        if (!rows[r - 1]) rows[r - 1] = [];
+        rows[r - 1][c - 1] = v;
+        return range;
+      },
     };
     return range;
   },
@@ -214,6 +219,53 @@ check('第二次執行 → 被拒絕（一次性）', r,
 r = get({ action: 'info' });
 check('info 回傳版本號', r,
   (x) => typeof x.version === 'string' && x.version.length > 0, '有 version');
+
+console.log('\n=== 7. 狀態更新（PATCH via POST action=status）===');
+
+// 先重建一份乾淨資料，並取得第一筆的 row 與 timestamp
+r = get({ action: 'list' });
+const target = r.items[0];
+check('list 回傳 _row（供更新定位）', target,
+  (x) => typeof x._row === 'number' && x._row >= 2, `_row=${target._row}`);
+
+r = call(doPost({ postData: { contents: JSON.stringify({
+  action: 'status', row: target._row, timestamp: target.timestamp, status: '已改善'
+}) } }));
+check('更新為「已改善」→ ok', r, (x) => x.ok === true && x.status === '已改善', '已改善');
+
+r = get({ action: 'list' });
+const updated = r.items.find((i) => i._row === target._row);
+check('該筆狀態已變更', updated, (x) => x && x.status === '已改善', '已改善');
+check('該筆時間戳與內容未變', updated,
+  (x) => x.timestamp === target.timestamp && x.site === target.site, '未變');
+check('stats.open 少了 1（原本 4 筆待改善）', r, (x) => x.stats.open === 3, 'open=3');
+
+r = call(doPost({ postData: { contents: JSON.stringify({
+  action: 'status', row: target._row, timestamp: '2020-01-01 00:00:00', status: '已改善'
+}) } }));
+check('時間戳不符 → CONFLICT（樂觀鎖）', r,
+  (x) => x.error === 'CONFLICT' && /資料已變動/.test(x.message), 'CONFLICT');
+
+r = call(doPost({ postData: { contents: JSON.stringify({
+  action: 'status', row: 999, timestamp: '2026-01-01 00:00:00', status: '已改善'
+}) } }));
+check('列號超出範圍 → VALIDATION', r, (x) => x.error === 'VALIDATION', 'VALIDATION');
+
+r = call(doPost({ postData: { contents: JSON.stringify({
+  action: 'status', row: target._row, timestamp: target.timestamp, status: '亂寫'
+}) } }));
+check('狀態值非法 → VALIDATION', r, (x) => x.error === 'VALIDATION', 'VALIDATION');
+
+r = call(doPost({ postData: { contents: JSON.stringify({
+  action: 'status', row: target._row, status: '已改善'
+}) } }));
+check('缺少 timestamp → VALIDATION', r, (x) => x.error === 'VALIDATION', 'VALIDATION');
+
+// 改回待改善，確認雙向都能運作
+r = call(doPost({ postData: { contents: JSON.stringify({
+  action: 'status', row: target._row, timestamp: target.timestamp, status: '待改善'
+}) } }));
+check('可改回「待改善」（雙向）', r, (x) => x.ok === true && x.status === '待改善', '待改善');
 
 console.log('\n' + '='.repeat(50));
 console.log(`通過 ${pass} / 共 ${pass + fail}    失敗 ${fail}`);

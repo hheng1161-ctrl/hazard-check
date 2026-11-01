@@ -14,7 +14,8 @@
 
 const CONFIG = {
   // Google Apps Script Web App 網址（部署 → 管理部署作業 裡取得）
-  endpoint: 'https://script.google.com/macros/s/AKfycbxUjwhCX2BO9jqZ_26XyQp2zisKmCA8fIsnUfv0-CenSpMjrvFI6X7bRTvEP9CBiB7y/exec',
+  // ⚠ 換部署時這裡要跟著改；用「管理部署作業 → 編輯 → 新版本」可讓網址不變。
+  endpoint: 'https://script.google.com/macros/s/AKfycbx3IWvD1cjcZ0wvCfVjz1VHqoZLKasUuHFaepCQdp4MEgPYPsjTaLUim3c1pUTojOe4zw/exec',
 
   listLimit: 20,
 
@@ -215,8 +216,52 @@ function renderRecords(items) {
       dueText,
     ].join('　·　');
 
+    // 狀態切換：待改善 ⇄ 已改善
+    const toggle = node.querySelector('.record-toggle');
+    const isDone = row.status === '已改善';
+    if (isDone) li.classList.add('record--done');
+    toggle.textContent = isDone ? '改回待改善' : '標記已改善';
+    toggle.setAttribute('aria-label',
+      `${row.site || '此筆記錄'}（${row.timestamp}）${isDone ? '改回待改善' : '標記為已改善'}`);
+    toggle.addEventListener('click', () => toggleStatus(row, toggle));
+
     el.records.appendChild(node);
   });
+}
+
+/**
+ * 更新單筆記錄狀態。
+ * 送出 row + timestamp：後端用時間戳做樂觀鎖，資料若被移動或改過會回 CONFLICT。
+ */
+async function toggleStatus(row, button) {
+  const isDone = row.status === '已改善';
+  const nextStatus = isDone ? '待改善' : '已改善';
+
+  if (!confirm(`確定要把「${row.site}　${row.item}」\n\n${row.status} → ${nextStatus} 嗎？`)) return;
+
+  const original = button.textContent;
+  button.disabled = true;
+  button.textContent = '更新中…';
+  clearListError();
+
+  try {
+    const res = await apiPost({ action: 'status', row: row._row, timestamp: row.timestamp, status: nextStatus });
+
+    if (res && res.ok) {
+      await loadRecords();
+      return;
+    }
+    if (res && res.error === 'CONFLICT') {
+      throw new Error('資料已被其他人或試算表改動，已為你重新載入最新內容，請確認後再試');
+    }
+    throw new Error((res && res.message) || '更新失敗');
+  } catch (err) {
+    showListError(`狀態更新失敗：${err.message}`);
+    button.disabled = false;
+    button.textContent = original;
+    // 失敗時重新載入，確保畫面與試算表一致
+    await loadRecords();
+  }
 }
 
 function renderStats(stats) {

@@ -8,14 +8,20 @@
  * 使用方式：
  *   1. 貼進 script.google.com 新專案的「程式碼.gs」
  *   2. 部署 → 新增部署作業 → 網頁應用程式
- *   3. 執行身分：我　　存取權：任何人
+ *   3. 執行身分：我　　存取權：**任何人**（這一項若設錯，外部呼叫會回 403）
  *   4. 第一次被呼叫時會自動建立 Google 試算表與表頭
+ *
+ * ⚠ 修改程式後要「部署 → 管理部署作業 → 編輯 → 版本選『新版本』」才會生效；
+ *   若用「新增部署作業」會產生**新的網址**，前端必須跟著改。
  *
  * 端點：
  *   GET  ?action=info            健康檢查（含版本號）
- *   GET  ?action=list&limit=20   讀取最近記錄 + 統計
+ *   GET  ?action=list&limit=20   讀取最近記錄 + 統計（每筆附 _row 供狀態更新定位）
  *   GET  ?action=reset&confirm=RESET   一次性維護：清空資料列並寫入虛構示範資料
- *   POST <body 為 JSON>           新增一筆巡檢記錄
+ *   POST <JSON>                  新增一筆巡檢記錄
+ *   POST {action:'status', row, timestamp, status}
+ *                                更新單筆狀態（待改善 ⇄ 已改善）；
+ *                                以 timestamp 做樂觀鎖，資料被移動或改過會回 CONFLICT
  */
 
 // ─────────────────────────── 設定 ───────────────────────────
@@ -38,12 +44,13 @@ const MAX_LEN = {
 };
 
 const SEVERITIES = ['高', '中', '低'];
+const STATUS_VALUES = ['待改善', '已改善'];
 const DEFAULT_STATUS = '待改善';
 const MAX_LIMIT = 100;
 const DEFAULT_LIMIT = 20;
 
 // 版本號（改版時遞增，用來確認線上部署的是哪一版）
-const CODE_VERSION = '2（含一次性資料重建）';
+const CODE_VERSION = '3（含狀態更新）';
 
 // 一次性維護指令：清空資料列並寫入虛構示範資料
 const RESET_CONFIRM = 'RESET';
@@ -79,6 +86,10 @@ function doGet(e) {
 function doPost(e) {
   return guard_(function () {
     const body = parseBody_(e);
+
+    // 分流：帶 action 的請求走對應端點，其餘視為新增記錄
+    if (body && body.action === 'status') return updateStatus_(body);
+
     const checked = validate_(body);
     if (checked.error) throw new Error('VALIDATION: ' + checked.error);
 
@@ -86,6 +97,47 @@ function doPost(e) {
     const total = append_(sheet, checked.value);
     return { ok: true, count: total };
   });
+}
+
+// ─────────────────────────── 狀態更新 ───────────────────────────
+
+/**
+ * 更新單筆記錄的狀態（待改善 → 已改善，或反向）。
+ *
+ * 為什麼用「列號 + 時間戳」而不是 ID：
+ *   現有資料表沒有 id 欄位，加欄位要遷移既有資料。
+ *   改用列號定位、並以該列的時間戳做「樂觀鎖」——
+ *   若時間戳不符（代表資料被排序或改過），就拒絕更新並要求重新整理，
+ *   不會把別人的資料改掉。
+ */
+function updateStatus_(body) {
+  const row = parseInt(body.row, 10);
+  const timestamp = String(body.timestamp || '').trim();
+  const status = String(body.status || '').trim();
+
+  if (!row || row < 2) throw new Error('VALIDATION: row 必須是 2 以上的整數');
+  if (!timestamp) throw new Error('VALIDATION: 缺少 timestamp');
+  if (STATUS_VALUES.indexOf(status) === -1) {
+    throw new Error('VALIDATION: status 只能是 ' + STATUS_VALUES.join(' / '));
+  }
+
+  const sheet = sheet_();
+  if (row > sheet.getLastRow()) {
+    throw new Error('VALIDATION: 找不到第 ' + row + ' 列');
+  }
+
+  const current = sheet.getRange(row, 1, 1, HEADERS.length).getValues()[0];
+  const currentTs = cellText_(current[0], 0);
+
+  if (currentTs !== timestamp) {
+    throw new Error('CONFLICT: 資料已變動（該列時間戳為「' + currentTs + '」），請重新整理後再試');
+  }
+
+  const statusCell = sheet.getRange(row, HEADERS.indexOf('status') + 1);
+  statusCell.setNumberFormat('@');
+  statusCell.setValue(status);
+
+  return { ok: true, row: row, status: status };
 }
 
 // ─────────────────────────── 錯誤處理 ───────────────────────────
@@ -97,11 +149,12 @@ function guard_(fn) {
     const message = String((err && err.message) || err);
     const error = message.indexOf('VALIDATION:') === 0 ? 'VALIDATION'
       : message.indexOf('SHEET_NOT_READY:') === 0 ? 'SHEET_NOT_READY'
-        : 'INTERNAL';
+        : message.indexOf('CONFLICT:') === 0 ? 'CONFLICT'
+          : 'INTERNAL';
     return json_({
       ok: false,
       error: error,
-      message: message.replace(/^(VALIDATION|SHEET_NOT_READY):\s*/, '')
+      message: message.replace(/^(VALIDATION|SHEET_NOT_READY|CONFLICT):\s*/, '')
     });
   }
 }
@@ -248,9 +301,11 @@ function readRows_(sheet) {
   const last = sheet.getLastRow();
   if (last < 2) return [];
   return sheet.getRange(2, 1, last - 1, HEADERS.length).getValues()
-    .map(function (row) {
+    .map(function (row, index) {
       const obj = {};
       HEADERS.forEach(function (key, i) { obj[key] = cellText_(row[i], i); });
+      // 實際列號（第 1 列是表頭），供前端更新狀態時定位；搭配 timestamp 做樂觀鎖
+      obj._row = index + 2;
       return obj;
     })
     .filter(function (row) { return row.timestamp.trim() !== ''; });
