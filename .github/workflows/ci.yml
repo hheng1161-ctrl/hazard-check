@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: 前端工具與 GAS 後端測試
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: 語法檢查
+        run: |
+          node --check app.js
+          node --check lib.js
+
+      - name: 前端純函式測試（篩選／CSV／逾期）
+        run: node tests/lib.test.cjs
+
+      - name: GAS 後端測試（模擬 Apps Script 環境）
+        run: node gas/_test_harness.cjs gas/Code.gs

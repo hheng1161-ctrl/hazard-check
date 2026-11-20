@@ -58,6 +58,12 @@ const el = {
   listEmpty: $('#list-empty'),
   listError: $('#list-error'),
   refreshBtn: $('#refresh-btn'),
+  filterKeyword: $('#filter-keyword'),
+  filterStatus: $('#filter-status'),
+  filterSeverity: $('#filter-severity'),
+  filterClear: $('#filter-clear'),
+  filterSummary: $('#filter-summary'),
+  exportCsv: $('#export-csv'),
   template: $('#record-template'),
   stats: {
     total: $('#stat-total'),
@@ -67,6 +73,15 @@ const el = {
 };
 
 let lastKnownTotal = null;
+
+// 篩選狀態與目前載入的記錄（client-side 篩選，不動後端）
+const state = {
+  records: [],
+  filters: { keyword: '', status: '', severity: '' },
+};
+
+const HC = window.HC || {};
+const hasLib = typeof HC.filterRecords === 'function' && typeof HC.toCsv === 'function';
 
 // ─────────────────────── API ───────────────────────
 
@@ -272,6 +287,95 @@ function renderStats(stats) {
   lastKnownTotal = typeof stats.total === 'number' ? stats.total : lastKnownTotal;
 }
 
+function currentFiltered() {
+  if (!hasLib) return state.records;
+  return HC.filterRecords(state.records, state.filters);
+}
+
+function applyFilters() {
+  const items = currentFiltered();
+  renderRecords(items);
+
+  const total = state.records.length;
+  const shown = items.length;
+  const active = Boolean(state.filters.keyword || state.filters.status || state.filters.severity);
+
+  if (el.filterSummary) {
+    el.filterSummary.textContent = active
+      ? `顯示 ${shown} / ${total} 筆（已套用篩選）`
+      : `共 ${total} 筆`;
+  }
+
+  if (el.listEmpty) {
+    el.listEmpty.textContent = total === 0
+      ? '還沒有任何記錄。填寫第一筆吧。'
+      : '沒有符合篩選條件的記錄，試著放寬條件。';
+  }
+}
+
+function bindFilters() {
+  const onFilterChange = () => {
+    state.filters.keyword = el.filterKeyword ? el.filterKeyword.value : '';
+    state.filters.status = el.filterStatus ? el.filterStatus.value : '';
+    state.filters.severity = el.filterSeverity ? el.filterSeverity.value : '';
+    applyFilters();
+  };
+
+  if (el.filterKeyword) el.filterKeyword.addEventListener('input', onFilterChange);
+  if (el.filterStatus) el.filterStatus.addEventListener('change', onFilterChange);
+  if (el.filterSeverity) el.filterSeverity.addEventListener('change', onFilterChange);
+
+  if (el.filterClear) {
+    el.filterClear.addEventListener('click', () => {
+      if (el.filterKeyword) el.filterKeyword.value = '';
+      if (el.filterStatus) el.filterStatus.value = '';
+      if (el.filterSeverity) el.filterSeverity.value = '';
+      onFilterChange();
+      if (el.filterKeyword) el.filterKeyword.focus();
+    });
+  }
+
+  if (el.exportCsv) el.exportCsv.addEventListener('click', exportCsv);
+
+  // 鍵盤：/ 聚焦搜尋、Esc 清除
+  document.addEventListener('keydown', (event) => {
+    const tag = (event.target && event.target.tagName) || '';
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(tag);
+
+    if (event.key === '/' && !typing) {
+      if (el.filterKeyword) {
+        event.preventDefault();
+        el.filterKeyword.focus();
+      }
+    }
+    if (event.key === 'Escape' && typing && event.target === el.filterKeyword) {
+      if (el.filterClear) el.filterClear.click();
+    }
+  });
+}
+
+function exportCsv() {
+  if (!hasLib) return;
+  const items = currentFiltered();
+  if (!items.length) {
+    showListError('目前沒有可匯出的記錄（可能是篩選後為空）。');
+    return;
+  }
+  clearListError();
+
+  const csv = '﻿' + HC.toCsv(items);      // BOM：Excel 開中文才不會亂碼
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  const stamp = (HC.todayISO ? HC.todayISO() : new Date().toISOString().slice(0, 10));
+  a.href = url;
+  a.download = `hazard-records-${stamp}.csv`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 async function loadRecords() {
   clearListError();
   try {
@@ -279,8 +383,9 @@ async function loadRecords() {
     if (!data.ok) throw new Error(data.message || data.error || '讀取失敗');
 
     renderStats(data.stats);
-    renderRecords(Array.isArray(data.items) ? data.items : []);
-    refreshSiteSuggestions((data.items || []).map((r) => r.site));
+    state.records = Array.isArray(data.items) ? data.items : [];
+    applyFilters();
+    refreshSiteSuggestions(state.records.map((r) => r.site));
     setStatus('ok', '後端正常');
   } catch (err) {
     showListError(`讀取記錄失敗（${err.message}）。可稍後按「重新整理」再試。`);
@@ -428,7 +533,83 @@ function finishSuccess(payload, count) {
   clearAllErrors();
 
   lastKnownTotal = typeof count === 'number' ? count : lastKnownTotal;
+  clearDraft();
   loadRecords();
+}
+
+// ─────────────────────── 表單草稿 ───────────────────────
+// 現場常打到一半被叫走；把表單暫存在瀏覽器，重開還在。
+
+const DRAFT_KEY = 'hazard-check-draft-v1';
+const DRAFT_FIELDS = ['site', 'area', 'item', 'desc', 'inspector', 'dueDate'];
+let draftTimer = null;
+
+function readDraft() {
+  try {
+    const raw = localStorage.getItem(DRAFT_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) {
+    return null;
+  }
+}
+
+function saveDraft() {
+  try {
+    const data = {};
+    DRAFT_FIELDS.forEach((name) => {
+      const field = el.form.elements[name];
+      if (field) data[name] = field.value;
+    });
+    const severity = el.form.querySelector('input[name="severity"]:checked');
+    data.severity = severity ? severity.value : '';
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(data));
+  } catch (_) {
+    /* 無痕模式不支援就跳過 */
+  }
+}
+
+function clearDraft() {
+  try {
+    localStorage.removeItem(DRAFT_KEY);
+  } catch (_) {
+    /* 忽略 */
+  }
+}
+
+function restoreDraft() {
+  const data = readDraft();
+  if (!data) return;
+
+  let restored = 0;
+  DRAFT_FIELDS.forEach((name) => {
+    const field = el.form.elements[name];
+    if (!field || !data[name]) return;
+    field.value = data[name];
+    restored++;
+  });
+  if (data.severity) {
+    const radio = el.form.querySelector(`input[name="severity"][value="${data.severity}"]`);
+    if (radio) {
+      radio.checked = true;
+      restored++;
+    }
+  }
+  if (restored > 0) {
+    el.descCount.textContent = String(el.desc.value.length);
+    showFormMessage('已還原上次未送出的內容（送出成功後會自動清除）。', 'ok');
+  }
+}
+
+function bindDraft() {
+  const schedule = () => {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(saveDraft, 400);
+  };
+  DRAFT_FIELDS.forEach((name) => {
+    const field = el.form.elements[name];
+    if (field) field.addEventListener('input', schedule);
+  });
+  el.form.querySelectorAll('input[name="severity"]').forEach((r) => r.addEventListener('change', schedule));
 }
 
 // ─────────────────────── 事件綁定 ───────────────────────
@@ -445,10 +626,14 @@ function bindEvents() {
       clearAllErrors();
       clearFormMessage();
       el.descCount.textContent = '0';
+      clearDraft();
     }, 0);
   });
 
   el.refreshBtn.addEventListener('click', loadRecords);
+
+  bindFilters();
+  bindDraft();
 
   // 失去焦點時即時檢查必填（提升體驗，不取代送出時的驗證）
   el.form.querySelectorAll('input[required], select[required], textarea[required]').forEach((field) => {
@@ -465,6 +650,7 @@ function bindEvents() {
 async function init() {
   populateOptions();
   bindEvents();
+  restoreDraft();
 
   if (!CONFIG.endpoint || !/^https?:\/\//.test(CONFIG.endpoint)) {
     setStatus('bad', '未設定後端');

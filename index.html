@@ -135,6 +135,31 @@
         <h2 id="list-heading" class="section-title">最近 20 筆</h2>
         <button id="refresh-btn" type="button" class="btn btn--ghost btn--sm">重新整理</button>
       </div>
+      <div class="filters" role="search" aria-label="篩選記錄">
+        <label class="sr-only" for="filter-keyword">搜尋記錄</label>
+        <input id="filter-keyword" type="search" placeholder="搜尋工地、項目、巡檢人…（按 / 聚焦）" autocomplete="off">
+
+        <label class="sr-only" for="filter-status">狀態</label>
+        <select id="filter-status">
+          <option value="">全部狀態</option>
+          <option value="待改善">待改善</option>
+          <option value="已改善">已改善</option>
+          <option value="overdue">已逾期</option>
+        </select>
+
+        <label class="sr-only" for="filter-severity">嚴重度</label>
+        <select id="filter-severity">
+          <option value="">全部嚴重度</option>
+          <option value="高">高</option>
+          <option value="中">中</option>
+          <option value="低">低</option>
+        </select>
+
+        <button id="filter-clear" type="button" class="btn btn--ghost btn--sm">清除</button>
+        <button id="export-csv" type="button" class="btn btn--ghost btn--sm">匯出 CSV</button>
+      </div>
+
+      <p id="filter-summary" class="filter-summary" role="status" aria-live="polite"></p>
       <p id="list-empty" class="empty" hidden>還沒有任何記錄。填寫第一筆吧。</p>
       <p id="list-error" class="message message--error" hidden></p>
       <ul id="record-list" class="records"></ul>
@@ -169,6 +194,7 @@
     </li>
   </template>
 
+  <script src="./lib.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>
