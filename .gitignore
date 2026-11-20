@@ -1,0 +1,11 @@
+﻿# 本機截圖與暫存
+*.png
+!assets/**/*.png
+preview*.html
+real.png
+
+# 編輯器／系統
+.DS_Store
+Thumbs.db
+.vscode/
+node_modules/
