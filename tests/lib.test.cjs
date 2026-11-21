@@ -1,9 +1,9 @@
-/**
+﻿/**
  * lib.js 的單元測試（不需要瀏覽器）
  * 用法：node tests/lib.test.cjs
  */
 const assert = require('node:assert');
-const HC = require('../lib.js');
+const HC = require('../assets/js/lib.js');
 
 let pass = 0;
 const failures = [];
@@ -142,3 +142,4 @@ if (failures.length) {
   process.exit(1);
 }
 console.log('全部通過 ✓');
+

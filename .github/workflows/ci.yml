@@ -1,4 +1,4 @@
-name: CI
+﻿name: CI
 
 on:
   push:
@@ -24,11 +24,12 @@ jobs:
 
       - name: 語法檢查
         run: |
-          node --check app.js
-          node --check lib.js
+          node --check assets/js/app.js
+          node --check assets/js/lib.js
 
       - name: 前端純函式測試（篩選／CSV／逾期）
         run: node tests/lib.test.cjs
 
       - name: GAS 後端測試（模擬 Apps Script 環境）
         run: node gas/_test_harness.cjs gas/Code.gs
+
