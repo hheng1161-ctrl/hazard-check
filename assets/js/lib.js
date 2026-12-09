@@ -44,7 +44,7 @@
    * filters: { keyword, status, severity }
    *   status: '' | '待改善' | '已改善' | 'overdue'
    */
-  function filterRecords(records, filters) {
+  function filterRecords(records, filters, today) {
     const list = Array.isArray(records) ? records : [];
     const f = filters || {};
     const keyword = normalize(f.keyword);
@@ -53,7 +53,7 @@
       if (f.severity && row.severity !== f.severity) return false;
 
       if (f.status === 'overdue') {
-        if (!isOverdue(row).overdue) return false;
+        if (!isOverdue(row, today).overdue) return false;
       } else if (f.status && row.status !== f.status) {
         return false;
       }

@@ -83,7 +83,7 @@ check('狀態篩選：待改善', () => {
 });
 
 check('狀態篩選：已逾期', () => {
-  const overdue = HC.filterRecords(rows, { status: 'overdue' });
+  const overdue = HC.filterRecords(rows, { status: 'overdue' }, '2026-11-20');
   assert.strictEqual(overdue.length, 1);
   assert.strictEqual(overdue[0].site, '示範工地 A');
 });
@@ -93,7 +93,7 @@ check('嚴重度篩選', () => {
 });
 
 check('多重條件同時套用', () => {
-  assert.strictEqual(HC.filterRecords(rows, { keyword: '工地 A', status: '待改善', severity: '低' }).length, 1);
+  assert.strictEqual(HC.filterRecords(rows, { keyword: '工地 A', status: '待改善', severity: '低' }, '2026-11-20').length, 1);
 });
 
 check('找不到時回傳空陣列', () => {
