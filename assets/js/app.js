@@ -12,10 +12,15 @@
 
 // ─────────────────────── 設定 ───────────────────────
 
+// 本機開發：server/server.js 提供「相同契約」的 API；部署到 GitHub Pages 時自動改用 GAS。
+const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+
 const CONFIG = {
   // Google Apps Script Web App 網址（部署 → 管理部署作業 裡取得）
   // ⚠ 換部署時這裡要跟著改；用「管理部署作業 → 編輯 → 新版本」可讓網址不變。
-  endpoint: 'https://script.google.com/macros/s/AKfycbx3IWvD1cjcZ0wvCfVjz1VHqoZLKasUuHFaepCQdp4MEgPYPsjTaLUim3c1pUTojOe4zw/exec',
+  endpoint: IS_LOCAL
+    ? location.origin + '/api'
+    : 'https://script.google.com/macros/s/AKfycbx3IWvD1cjcZ0wvCfVjz1VHqoZLKasUuHFaepCQdp4MEgPYPsjTaLUim3c1pUTojOe4zw/exec',
 
   listLimit: 20,
 
@@ -44,6 +49,9 @@ const CONFIG = {
 // ─────────────────────── DOM ───────────────────────
 
 const $ = (sel) => document.querySelector(sel);
+
+// 表單欄位一律用 querySelector 取，避免 el.form.elements['item'] 取到集合方法而不是元素。
+const formField = (name) => el.form.querySelector(`[name="${name}"]`);
 
 const el = {
   form: $('#inspection-form'),
@@ -398,7 +406,7 @@ async function loadRecords() {
 function fieldError(name, message) {
   const target = document.querySelector(`[data-error-for="${name}"]`);
   if (target) target.textContent = message || '';
-  const input = el.form.elements[name];
+  const input = formField(name);
   if (input && input.setAttribute && message) input.setAttribute('aria-invalid', 'true');
   else if (input && input.removeAttribute) input.removeAttribute('aria-invalid');
 }
@@ -523,7 +531,7 @@ function finishSuccess(payload, count) {
 
   // 只清空內容欄位，保留「巡檢人」與「工地」，方便連續填寫
   ['area', 'item', 'desc', 'dueDate'].forEach((name) => {
-    const field = el.form.elements[name];
+    const field = formField(name);
     if (!field) return;
     if (field.type === 'radio') return;
     field.value = '';
@@ -557,7 +565,7 @@ function saveDraft() {
   try {
     const data = {};
     DRAFT_FIELDS.forEach((name) => {
-      const field = el.form.elements[name];
+      const field = formField(name);
       if (field) data[name] = field.value;
     });
     const severity = el.form.querySelector('input[name="severity"]:checked');
@@ -582,7 +590,7 @@ function restoreDraft() {
 
   let restored = 0;
   DRAFT_FIELDS.forEach((name) => {
-    const field = el.form.elements[name];
+    const field = formField(name);
     if (!field || !data[name]) return;
     field.value = data[name];
     restored++;
@@ -606,8 +614,15 @@ function bindDraft() {
     draftTimer = setTimeout(saveDraft, 400);
   };
   DRAFT_FIELDS.forEach((name) => {
-    const field = el.form.elements[name];
-    if (field) field.addEventListener('input', schedule);
+    // 注意：form.elements[name] 可能是 RadioNodeList（同名多個）或集合方法，
+    // 一定要確認是單一元素才綁事件，否則會出現 field.addEventListener is not a function。
+    const field = formField(name);
+    if (!field) return;
+    if (typeof field.addEventListener === 'function') {
+      field.addEventListener('input', schedule);
+    } else if (field.length) {
+      Array.from(field).forEach((node) => node.addEventListener('change', schedule));
+    }
   });
   el.form.querySelectorAll('input[name="severity"]').forEach((r) => r.addEventListener('change', schedule));
 }

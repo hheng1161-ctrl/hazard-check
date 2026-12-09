@@ -9,3 +9,9 @@ real.png
 Thumbs.db
 .vscode/
 node_modules/
+
+# 本機 SQLite 資料庫
+data/
+*.db
+*.db-wal
+*.db-shm

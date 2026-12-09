@@ -99,7 +99,36 @@
 - 「匯出 CSV」輸出的是**目前篩選後**的資料，欄位固定 9 欄
 - 表單草稿存在 `localStorage`（key：`hazard-check-draft-v1`）；按「清除」或送出成功會刪除
 
-## 本機執行
+
+## 兩種後端（同一套 API）
+
+| 模式 | 後端 | 用在哪 |
+|---|---|---|
+| 雲端 | Google Apps Script + Sheets | GitHub Pages 正式站 |
+| 本機 | `server/server.js`（Node + SQLite） | 沒有網路、或課堂現場示範 |
+
+前端會依網址自動切換：`localhost` / `127.0.0.1` 走本機 API，其餘走 GAS。
+**API 契約完全相同**（`?action=info|list`、`POST {action:'status'}`），所以程式碼只有一版。
+
+### 本機啟動
+
+```powershell
+node server/server.js          # http://localhost:8787
+```
+
+需求 Node 22.5+（內建 `node:sqlite`），**不需要 npm install**。
+資料庫檔在 `data/hazard.db`，第一次啟動會寫入 5 筆示範資料。
+想重置：停掉伺服器 → 刪 `data/` → 重啟。
+
+### 測試
+
+```powershell
+node --test tests/server.test.cjs   # 12 項：API、驗證、樂觀鎖、靜態資源
+node tests/lib.test.cjs             # 24 項：篩選／CSV／逾期
+node gas/_test_harness.cjs gas/Code.gs   # 55 項：GAS 後端邏輯
+```
+
+## 本機執行（前端）
 
 ```powershell
 # 任一靜態伺服器都可以（不要直接雙擊 index.html，fetch 會受 file:// 限制）
